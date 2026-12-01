@@ -1,0 +1,11 @@
+# torch / torchvision / xformers are installed by scripts/setup_env.sh (CUDA 12.1 wheels)
+numpy<2
+Pillow
+opencv-python-headless
+scikit-image
+fvcore
+tensorboardX
+six
+requests
+gdown
+pytest
