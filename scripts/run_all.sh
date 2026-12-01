@@ -4,7 +4,7 @@
 #
 #   bash scripts/run_all.sh [extra EndoDAC training options, e.g. --num_epochs 20 --batch_size 8]
 #
-# Environment: COOKIES=cookies.txt (Google Drive cookies for C3VD), MODEL_NAME (default
+# Environment: MODEL_NAME (default
 # endodac_edx), DATA (default data), LOGS (default logs), EDX_VENV (default .venv).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -19,7 +19,7 @@ VENV=${EDX_VENV:-.venv}
 source "$VENV/bin/activate"
 
 echo "== download"
-python -m edx.download all --root "$DATA/raw" --prepared "$DATA/prepared" ${COOKIES:+--cookies "$COOKIES"} \
+python -m edx.download all --root "$DATA/raw" --prepared "$DATA/prepared" \
   || echo "WARNING: some downloads failed (see above); continuing with the data that is there"
 
 echo "== prepare (train split only; raw archives are deleted afterwards)"
