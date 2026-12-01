@@ -1,0 +1,26 @@
+# EndoDepth-X C3VD split (sequence-exclusive, all frames of each sequence).
+# Sequence partition adopted from MonoLoT splits/c3vd_v2 (howardchina/MonoLoT@d6032e9) = PRISM splits/c3vd_mysplit (XinweiJu/PRISM@3e938af).
+# Frame counts: official C3VD v1 page (durrlab.github.io/C3VD). test = C3VD-C (Mendeley 4fpb8cpsvy v1).
+sequence,split,frames
+cecum_t1_a,train,276
+cecum_t1_b,train,765
+cecum_t2_a,train,370
+cecum_t2_b,train,1142
+cecum_t2_c,train,595
+cecum_t3_a,train,730
+cecum_t4_a,val,465
+cecum_t4_b,test,425
+desc_t4_a,test,148
+sigmoid_t1_a,train,700
+sigmoid_t2_a,train,514
+sigmoid_t3_a,val,613
+sigmoid_t3_b,test,536
+trans_t1_a,train,61
+trans_t1_b,train,700
+trans_t2_a,train,194
+trans_t2_b,train,103
+trans_t2_c,train,235
+trans_t3_a,train,250
+trans_t3_b,train,214
+trans_t4_a,val,382
+trans_t4_b,test,597
