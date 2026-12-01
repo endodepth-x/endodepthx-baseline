@@ -1,0 +1,24 @@
+# task notes (not part of the repository)
+TASK.md
+
+# third-party code cloned at setup time (EndoDAC has no licence; never commit it)
+third_party/
+
+# data, weights, outputs
+data/
+logs/
+pretrained_model/
+predictions/
+*.pth
+*.tar.gz
+
+# browser cookies exported for Google Drive downloads
+cookies*.txt
+
+# python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/

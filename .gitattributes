@@ -1,0 +1,2 @@
+# keep split lists byte-identical to their upstream sources
+splits/** -text
