@@ -6,11 +6,13 @@ Only training material is requested where the source allows it:
 
 * SCARED  - ``dataset1.zip`` ... ``dataset9.zip`` from a public Google Drive mirror. Each zip
             holds whole datasets, including pre-evaluation and test keyframes, so
-            ``python -m edx.prepare`` extracts the train keyframes and then deletes the zips.
+            ``python -m edx.prepare`` extracts them, deletes the pre-evaluation/test keyframes
+            and then deletes the zips.
 * Hamlyn  - the 17 train ``rectifiedNN.zip`` files and their ``calibration/NN`` folders from the
             public Endo-Depth-and-Motion SharePoint share. Pre-evaluation and test sequences are
             never requested.
-* C3VD    - the 15 train sequences (Google Drive, one zip per sequence) and the camera model.
+* C3VD    - the 15 train sequences (Google Drive, one zip per sequence) and the camera model
+            (kept for reference; the pinhole K derived from it is in edx/datasets.py).
 
 Downloads are resumable (HTTP range requests) and retried. Google Drive often refuses
 anonymous downloads of large files ("Too many users have viewed or downloaded this file");
@@ -172,13 +174,13 @@ DRIVE_HINT = ("\n    Google Drive refused the download. Open drive.google.com in
 def download_scared(root: Path, session: requests.Session, retries: int, prepared: Path) -> None:
     out = root / "scared"
     print(f"SCARED -> {out}")
-    if (prepared / "scared" / "DONE").exists():
+    if (prepared / "scared" / ".done").exists():
         print("  [skip] SCARED already prepared")
         return
     for name, (fid, size) in SCARED_DRIVE.items():
         fetch(session, drive_url(fid), out / name, size, retries, DRIVE_HINT)
     print("  note: these zips also contain pre-evaluation/test keyframes; "
-          "`python -m edx.prepare` extracts the train keyframes and deletes the zips.")
+          "`python -m edx.prepare` extracts them, deletes the forbidden keyframes and the zips.")
 
 
 def download_c3vd(root: Path, session: requests.Session, retries: int, prepared: Path,
@@ -193,7 +195,7 @@ def download_c3vd(root: Path, session: requests.Session, retries: int, prepared:
     for seq in train:
         if only and seq not in only:
             continue
-        if (prepared / "c3vd" / seq / "meta.json").exists():
+        if (prepared / "c3vd" / seq / ".done").exists():
             print(f"  [skip] {seq} already prepared")
             continue
         try:
@@ -265,7 +267,7 @@ def download_hamlyn(root: Path, session: requests.Session, retries: int, prepare
                 url = (f"{site}/_api/web/GetFileByServerRelativeUrl("
                        f"'{_sp_path(f'{folder}/calibration/{num}/{fn}')}')/$value")
                 fetch(session, url, out / "calibration" / num / fn, None, retries)
-            if (prepared / "hamlyn" / seq / "meta.json").exists():
+            if (prepared / "hamlyn" / seq / ".done").exists():
                 print(f"  [skip] {seq} already prepared")
                 continue
             url = f"{site}/_api/web/GetFileByServerRelativeUrl('{_sp_path(f'{folder}/{name}')}')/$value"
