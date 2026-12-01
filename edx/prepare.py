@@ -1,0 +1,290 @@
+"""Lay out the training data the way EndoDAC's own dataset classes expect it.
+
+    python -m edx.prepare --raw data/raw --out data/prepared
+
+Output (``--out``, used as EndoDAC's ``--data_path``)::
+
+    scared/train/datasetN/keyframeM/data/left/frame_dataXXXXXX.png   datasets/scared_dataset.py (SCAREDRAWDataset)
+    scared/test/dataset{8,9}/...                                     (EndoDAC's folder name for dataset8-9)
+    hamlyn/rectifiedNN/{image01,image02,depth01,depth02}/            datasets/hamlyn_dataset.py
+    hamlyn/rectifiedNN/intrinsics.txt
+    c3vd/<sequence>/<i>_color.png, <i>_depth.tiff, pose.txt         datasets/c3vd_dataset.py
+    splits/endovis/{train,val,test}_files.txt, gt_depths.npz         split lists read by EndoDAC's Trainer
+
+SCARED: the mirror zips hold whole datasets, so everything is extracted and the pre-evaluation
+and test keyframes (dataset1/keyframe3, dataset2-7/keyframe3 and keyframe4) are deleted right
+after. Mirror frame ``<i>.jpg`` is split index ``i`` and is written as
+``frame_data{i-1:06d}.png``, the name SCAREDRAWDataset builds for index ``i``.
+Hamlyn and C3VD: only the train sequences are extracted.
+Raw archives under ``--raw`` are deleted afterwards (they contain forbidden data) unless
+``--keep_raw``. Archives given with ``--scared_src/--hamlyn_src/--c3vd_src`` are never deleted.
+"""
+from __future__ import annotations
+
+import argparse
+import io
+import re
+import shutil
+import sys
+import zipfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+from . import splits
+
+
+def _find(src: Path, pattern: str) -> list[Path]:
+    if src.is_file():
+        return [src] if re.fullmatch(pattern, src.name) else []
+    return sorted(p for p in src.rglob("*") if p.is_file() and re.fullmatch(pattern, p.name))
+
+
+def _delete(files, raw: Path | None):
+    for f in files:
+        if raw is not None and raw.resolve() in f.resolve().parents:
+            print(f"  delete raw archive {f}")
+            f.unlink(missing_ok=True)
+
+
+# --------------------------------------------------------------------------- SCARED
+
+def prepare_scared(src: Path, out: Path, workers: int) -> list[Path]:
+    zips = _find(src, r"dataset[1-9]\.zip")
+    if not zips:
+        raise FileNotFoundError(f"no datasetN.zip under {src}")
+    pat = re.compile(r"(dataset(\d))/(keyframe\d)/data/(\d+)\.jpg$")
+    for zp in zips:
+        with zipfile.ZipFile(zp) as z:
+            jobs = []
+            for name in z.namelist():
+                m = pat.match(name)
+                if not m:
+                    continue
+                part = "train" if int(m.group(2)) < 8 else "test"  # EndoDAC's folder convention
+                d = out / part / m.group(1) / m.group(3) / "data" / "left"
+                jobs.append((name, d / f"frame_data{int(m.group(4)) - 1:06d}.png"))
+
+            def work(job):
+                name, dst = job
+                if not dst.exists():
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    tmp = dst.with_suffix(".tmp")
+                    Image.open(io.BytesIO(z.read(name))).convert("RGB").save(tmp, "PNG", compress_level=1)
+                    tmp.replace(dst)
+
+            with ThreadPoolExecutor(workers) as ex:
+                list(ex.map(work, jobs))
+        print(f"  {zp.name}: {len(jobs)} frames", flush=True)
+    # Remove pre-evaluation and test keyframes.
+    for kf in splits.SCARED_PREEVAL_KEYFRAMES + splits.SCARED_TEST_KEYFRAMES:
+        d = out / "train" / kf
+        if d.exists():
+            shutil.rmtree(d)
+            print(f"  deleted forbidden keyframe {kf}")
+    # Every train split entry of the extracted keyframes, and its two neighbours, must exist.
+    absent = set()
+    for folder, idx in splits.scared_split_lines("train"):
+        d = out / ("train" if int(folder[7]) < 8 else "test") / folder / "data" / "left"
+        if not d.is_dir():
+            absent.add(folder)
+            continue
+        for i in (idx - 1, idx, idx + 1):
+            if not (d / f"frame_data{i - 1:06d}.png").exists():
+                raise RuntimeError(f"missing SCARED frame {folder} {i}")
+    if absent:
+        print(f"  WARNING: train keyframes not found: {sorted(absent)}")
+    else:
+        (out / ".done").write_text("ok")
+    return zips
+
+
+# --------------------------------------------------------------------------- Hamlyn
+
+def _extract_hamlyn_zip(z: zipfile.ZipFile, seq: str, out: Path) -> None:
+    pat = re.compile(r"(?:.*/)?" + seq + r"/((?:image0[12]|depth0[12])/[^/]+\.(?:jpg|png))$")
+    for name in z.namelist():
+        m = pat.match(name)
+        if m:
+            dst = out / seq / m.group(1)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            with z.open(name) as f, open(dst, "wb") as g:
+                shutil.copyfileobj(f, g)
+
+
+def prepare_hamlyn(src: Path, out: Path) -> list[Path]:
+    """Accepts loose rectifiedNN.zip + calibration/NN/intrinsics.txt, or the whole-folder zip."""
+    archives = []
+    for seq in splits.hamlyn_train_sequences():
+        num, done = seq[-2:], out / seq / ".done"
+        loose = _find(src, f"{seq}.zip")
+        calib = [p for p in _find(src, "intrinsics.txt") if p.parent.name == num]
+        outer = [p for p in _find(src, r".*\.zip") if not re.fullmatch(r"rectified\d\d\.zip", p.name)]
+        archives += loose + outer
+        if done.exists():
+            continue
+        if (out / seq).exists():
+            shutil.rmtree(out / seq)
+        intr = calib[0].read_text() if calib else None
+        if loose:
+            with zipfile.ZipFile(loose[0]) as z:
+                _extract_hamlyn_zip(z, seq, out)
+        else:
+            found = False
+            for p in outer:
+                with zipfile.ZipFile(p) as z:
+                    names = z.namelist()
+                    member = next((n for n in names if n.endswith(f"{seq}.zip")), None)
+                    if intr is None:
+                        c = next((n for n in names if n.endswith(f"calibration/{num}/intrinsics.txt")), None)
+                        intr = z.read(c).decode() if c else None
+                    if member:
+                        with zipfile.ZipFile(z.open(member)) as inner:
+                            _extract_hamlyn_zip(inner, seq, out)
+                        found = True
+                        break
+            if not found:
+                print(f"  {seq}: NOT FOUND under {src}")
+                continue
+        if intr is None:
+            raise FileNotFoundError(f"calibration/{num}/intrinsics.txt not found under {src}")
+        (out / seq / "intrinsics.txt").write_text(intr)
+        n = len(list((out / seq / "image01").glob("*.jpg")))
+        done.write_text(str(n))
+        print(f"  {seq}: {n} frames", flush=True)
+    for seq in splits.HAMLYN_PREEVAL + splits.HAMLYN_TEST:  # never keep these
+        archives += _find(src, f"{seq}.zip")
+    return archives
+
+
+# --------------------------------------------------------------------------- C3VD
+
+def prepare_c3vd(src: Path, out: Path) -> list[Path]:
+    """Extract colour, depth (renamed <i>_depth.tiff as c3vd_dataset.py expects) and pose."""
+    zips = {p.stem: p for p in _find(src, r"[a-z]+_t\d_[a-z]\.zip")}
+    for seq in splits.c3vd_train_sequences():
+        done = out / seq / ".done"
+        if done.exists():
+            continue
+        if seq not in zips:
+            print(f"  {seq}: NOT FOUND under {src}")
+            continue
+        (out / seq).mkdir(parents=True, exist_ok=True)
+        n = 0
+        with zipfile.ZipFile(zips[seq]) as z:
+            for name in z.namelist():
+                m = re.search(r"(?:^|/)(\d+)_(color\.png|depth\.tiff)$", name)
+                if m:
+                    dst = out / seq / f"{int(m.group(1))}_{m.group(2)}"
+                    n += m.group(2) == "color.png"
+                elif name.endswith("pose.txt"):
+                    dst = out / seq / "pose.txt"
+                else:
+                    continue
+                with z.open(name) as f, open(dst, "wb") as g:
+                    shutil.copyfileobj(f, g)
+        done.write_text(str(n))
+        print(f"  {seq}: {n} frames", flush=True)
+    forbidden = [p for s, p in zips.items() if s in splits.C3VD_PREEVAL + splits.C3VD_TEST]
+    return [p for s, p in zips.items() if s in splits.c3vd_train_sequences()] + forbidden
+
+
+# --------------------------------------------------------------------------- split lists
+
+def _frames(seq_dir: Path, pattern: str) -> list[int]:
+    return sorted(int(m.group(1)) for p in seq_dir.iterdir() if (m := re.fullmatch(pattern, p.name)))
+
+
+def _interior(idx: list[int]) -> list[int]:
+    """Frames whose previous and next frames exist (EndoDAC loads frames 0, -1, +1)."""
+    s = set(idx)
+    return [i for i in idx if i - 1 in s and i + 1 in s]
+
+
+def _cap(idx: list[int], cap: int) -> list[int]:
+    if cap <= 0 or len(idx) <= cap:
+        return idx
+    return [idx[int(round(k))] for k in np.linspace(0, len(idx) - 1, cap)]
+
+
+def write_splits(out: Path, cap: int, test_stride: int) -> dict:
+    """train/val/test lists for EndoDAC's Trainer. val/test are the internal hold-outs taken from
+    the train split (splits/internal_val.md), never pre-evaluation or test data."""
+    train, val, test, counts = [], [], [], {}
+    ho = splits.HOLDOUT
+    for folder, idx in splits.scared_split_lines("train"):
+        if (out / "scared" / ("train" if int(folder[7]) < 8 else "test") / folder).is_dir():
+            (val if folder == ho["scared"] else train).append(f"{folder} {idx} l")
+    counts["scared"] = len(train)
+    seqs = {"hamlyn": (r"(\d+)\.jpg", "image01"), "c3vd": (r"(\d+)_color\.png", "")}
+    gts = []
+    for coll, (pattern, sub) in seqs.items():
+        n = 0
+        for seq in splits.train_sequences(coll):
+            d = out / coll / seq
+            if not (d / ".done").exists():
+                continue
+            idx = _interior(_frames(d / sub if sub else d, pattern))
+            if seq == ho[coll]:
+                val += [f"{coll}/{seq} {i} l" for i in idx[::10]]
+                if coll == "hamlyn":
+                    for i in idx[::test_stride]:
+                        test.append(f"{coll}/{seq} {i} l")
+                        gt = np.array(Image.open(d / "depth01" / f"{i:010d}.png")).astype(np.float32)
+                        if int(seq[-2:]) > 13:  # same crop as EndoDAC's HamlynDataset
+                            gt = gt[:, 180:590]
+                        gts.append(gt)
+            else:
+                lines = [f"{coll}/{seq} {i} l" for i in _cap(idx, cap)]
+                train += lines
+                n += len(lines)
+        counts[coll] = n
+    sd = out / "splits" / "endovis"
+    sd.mkdir(parents=True, exist_ok=True)
+    for name, lines in (("train", train), ("val", val), ("test", test)):
+        (sd / f"{name}_files.txt").write_text("\n".join(lines) + "\n")
+    if gts:
+        np.savez_compressed(sd / "gt_depths.npz", data=np.stack(gts))
+    counts.update(train_total=len(train), val=len(val), test=len(test))
+    return counts
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--raw", type=Path, default=Path("data/raw"))
+    p.add_argument("--out", type=Path, default=Path("data/prepared"))
+    p.add_argument("--collections", nargs="+", default=["scared", "hamlyn", "c3vd"])
+    p.add_argument("--scared_src", type=Path)
+    p.add_argument("--hamlyn_src", type=Path)
+    p.add_argument("--c3vd_src", type=Path)
+    p.add_argument("--keep_raw", action="store_true", help="do not delete raw archives under --raw")
+    p.add_argument("--max_frames_per_sequence", type=int, default=2000,
+                   help="evenly subsample long Hamlyn/C3VD sequences in the train list (0 = all); "
+                        "keeps Hamlyn rectified08 (14k frames) from dominating")
+    p.add_argument("--test_stride", type=int, default=5, help="stride over the Hamlyn hold-out for gt_depths.npz")
+    p.add_argument("--workers", type=int, default=8)
+    a = p.parse_args(argv)
+
+    for c in a.collections:
+        src = getattr(a, f"{c}_src") or a.raw / c
+        if not src.exists():
+            print(f"{c}: {src} not found, skipped")
+            continue
+        print(f"{c}: {src} -> {a.out / c}")
+        if c == "scared":
+            used = prepare_scared(src, a.out / c, a.workers)
+        elif c == "hamlyn":
+            used = prepare_hamlyn(src, a.out / c)
+        else:
+            used = prepare_c3vd(src, a.out / c)
+        if not a.keep_raw and not getattr(a, f"{c}_src"):
+            _delete(used, a.raw)
+    counts = write_splits(a.out, a.max_frames_per_sequence, a.test_stride)
+    print("split lists:", counts)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
