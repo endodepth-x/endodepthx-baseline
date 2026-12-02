@@ -30,6 +30,7 @@ import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import cv2
 import numpy as np
 from PIL import Image
 
@@ -229,6 +230,11 @@ def write_splits(out: Path, cap: int, test_stride: int) -> dict:
             idx = _interior(_frames(d / sub if sub else d, pattern))
             if seq == ho[coll]:
                 val += [f"{coll}/{seq} {i} l" for i in idx[::10]]
+                if coll == "c3vd" and not test:  # no Hamlyn hold-out: select on C3VD instead
+                    for i in idx[::test_stride]:
+                        test.append(f"{coll}/{seq} {i} l")
+                        gt = cv2.imread(str(d / f"{i}_depth.tiff"), cv2.IMREAD_UNCHANGED)
+                        gts.append(gt[180:900, 200:1150].astype(np.float32) * (100.0 / 65535.0))
                 if coll == "hamlyn":
                     for i in idx[::test_stride]:
                         test.append(f"{coll}/{seq} {i} l")
@@ -247,6 +253,8 @@ def write_splits(out: Path, cap: int, test_stride: int) -> dict:
         (sd / f"{name}_files.txt").write_text("\n".join(lines) + "\n")
     if gts:
         np.savez_compressed(sd / "gt_depths.npz", data=np.stack(gts))
+    else:
+        print("WARNING: no Hamlyn or C3VD hold-out prepared; EndoDAC's per-epoch evaluation needs one")
     counts.update(train_total=len(train), val=len(val), test=len(test))
     return counts
 

@@ -1,6 +1,6 @@
 """Train EndoDAC on SCARED + Hamlyn + C3VD with EndoDAC's own Trainer and options.
 
-    python -m edx.train --data_path data/prepared --log_dir logs [any EndoDAC option]
+    python -m edx.train --data_path data/prepared --log_dir logs [--collections scared hamlyn] [any EndoDAC option]
 
 This is EndoDAC's ``train_end_to_end.py`` with three runtime hooks, no change to its files:
 
@@ -25,8 +25,13 @@ import torch
 from .endodac import setup_endodac
 
 
-def patch_endodac(data_path: str):
-    """Apply the hooks and return EndoDAC's Trainer class."""
+def _collection(line: str) -> str:
+    return line.split("/")[0] if line.startswith(("hamlyn/", "c3vd/")) else "scared"
+
+
+def patch_endodac(data_path: str, collections=("scared", "hamlyn", "c3vd")):
+    """Apply the hooks and return EndoDAC's Trainer class. Train/val items of collections not in
+    ``collections`` are dropped (the Hamlyn hold-out used for checkpoint selection is kept)."""
     root = setup_endodac()
     import datasets
     import trainer_end_to_end as te
@@ -42,7 +47,10 @@ def patch_endodac(data_path: str):
         path = os.path.abspath(path)
         if path.startswith(endodac_splits):
             path = split_dir + path[len(endodac_splits):]
-        return read(path)
+        lines = [line.strip() for line in read(path) if line.strip()]
+        if not path.endswith("test_files.txt"):
+            lines = [line for line in lines if _collection(line) in collections]
+        return lines
 
     te.readlines = readlines
     te.splits_dir = split_dir
@@ -77,6 +85,9 @@ def parse_options(argv=None):
     repo = Path(__file__).resolve().parent.parent
     options.parser.set_defaults(data_path="data/prepared", log_dir="logs",
                                 pretrained_path=str(repo / "third_party" / "EndoDAC" / "pretrained_model"))
+    options.parser.add_argument("--collections", nargs="+", default=["scared", "hamlyn", "c3vd"],
+                                choices=["scared", "hamlyn", "c3vd"],
+                                help="collections to train on (only prepared ones are in the split lists)")
     return options.parser.parse_args(argv)
 
 
@@ -85,7 +96,7 @@ def main(argv=None):
     split_file = Path(opts.data_path) / "splits" / "endovis" / "train_files.txt"
     if not split_file.exists():
         sys.exit(f"{split_file} not found: run `python -m edx.prepare` first")
-    Trainer = patch_endodac(opts.data_path)
+    Trainer = patch_endodac(opts.data_path, opts.collections)
     random_seeds(314)
     trainer = Trainer(opts)
     trainer.train()
