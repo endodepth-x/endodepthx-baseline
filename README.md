@@ -123,6 +123,13 @@ challenge metric, which is computed on corrupted frames.
 - Data layout, camera intrinsics and internal validation: [`docs/DETAILS.md`](docs/DETAILS.md).
 - Code in this repository is MIT. Each dataset keeps its own licence and terms of use.
 
+## Contact
+
+Website: [endodepthx.org](https://endodepthx.org). Questions: **challenge@endodepthx.org**
+(or endodepthx@gmail.com), the Discussion tab of the
+[Synapse project](https://www.synapse.org/Synapse:syn78754691), or a GitHub issue for problems
+with this code.
+
 ## Citation
 
 If you use this baseline, please cite:
