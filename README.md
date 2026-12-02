@@ -1,8 +1,10 @@
 # EndoDepth-X baseline
 
 Baseline for the [EndoDepth-X](https://www.synapse.org/Synapse:syn78754691) challenge (ISBI 2027):
-[EndoDAC](https://github.com/BeileiCui/EndoDAC) with its default settings, trained on the train
-splits of SCARED, Hamlyn and C3VD.
+[EndoDAC](https://github.com/BeileiCui/EndoDAC). The reference entry uses the **official EndoDAC
+weights released by its authors** (trained on SCARED), run in the challenge submission format.
+The repository also downloads SCARED, Hamlyn and C3VD, keeps only the allowed splits and trains
+EndoDAC on them, so you can start from a working pipeline.
 
 ## Do not use the test split
 
@@ -28,7 +30,29 @@ SCARED lists come from AF-SfMLearner (`splits/endovis`, MIT). The C3VD partition
 by MonoLoT and PRISM. The pre-evaluation leaderboard uses the val frames corrupted with the 16
 published degradations.
 
-## Usage
+## Quick start: official EndoDAC weights
+
+EndoDAC has no licence, so its weights are not redistributed here. Download the full model from
+the link in the [EndoDAC README](https://github.com/BeileiCui/EndoDAC) (`EndoDAC_fullmodel.zip`,
+"EndoDAC (Ours)" row) and unzip it into `weights/endodac_official/` (the folder must contain
+`depth_model.pth`). Then write a submission for each collection and pack it:
+
+```bash
+bash scripts/setup_env.sh && source .venv/bin/activate
+for c in scared hamlyn c3vd; do
+  python -m edx.predict --load_weights_folder weights/endodac_official --collection $c \
+      --manifest <release>/manifest_$c.csv --input <images folder of $c> \
+      --output submission --metadata --ai_tools "<your declaration>"
+done
+tar -czf EndoDepthX_<TeamName>.tar.gz -C submission metadata.json predictions
+```
+
+`metadata.json` and `predictions/` must sit at the top of the archive (do not tar the
+`submission/` folder itself). `--input` is the folder the manifest's `image_file` paths are
+relative to (default: the manifest's folder). The challenge validator,
+`tools/validate_submission.py`, is released with the pre-evaluation frames on 5 January 2027.
+
+## Training
 
 Linux with an NVIDIA GPU (CUDA 12), `git` and `python3-venv`. Tested on RunPod (RTX 4090,
 Ubuntu 22.04, Python 3.11).
@@ -46,11 +70,18 @@ python -m edx.download all --root data/raw
 python -m edx.prepare --raw data/raw --out data/prepared
 python -m edx.train --data_path data/prepared --log_dir logs --model_name endodac_edx
 python -m edx.evaluate --data_path data/prepared --load_weights_folder logs/endodac_edx/models/weights_<best>
-python -m edx.predict --load_weights_folder <weights> --collection scared --manifest <manifest_scared.csv> \
-    --output submission --metadata --ai_tools "<your declaration>"
 ```
 
-Any EndoDAC option can be passed to `edx.train`. `--collections scared hamlyn` trains on a subset.
+Then run `edx.predict` on your weights as in the quick start. Any EndoDAC option can be passed
+to `edx.train`. `--collections scared c3vd` trains on a subset.
+
+**Known issue: training on Hamlyn hurts Hamlyn.** Most Hamlyn train sequences have an almost
+static camera with moving tissue and instruments, which breaks the self-supervised photometric
+loss (EndoDAC's trainer has no automasking). Our run on all three collections reached Hamlyn
+hold-out AbsRel 0.59, against 0.085 for the official SCARED-trained weights. EndoDAC's authors
+train on SCARED only and use Hamlyn for evaluation. Training on SCARED (and C3VD) and keeping
+Hamlyn for evaluation is the safer start; filtering static Hamlyn clips or adding automasking is
+open for participants.
 
 ### C3VD and Google Drive quota
 
@@ -70,7 +101,18 @@ If the Hamlyn SharePoint download fails, put the `rectifiedNN.zip` files and
 
 ## Results
 
-Numbers will be added after the reference run (EndoDAC defaults: 20 epochs, batch 8, lr 1e-4).
+Internal hold-outs from the train split ([`splits/internal_val.md`](splits/internal_val.md)),
+clean frames, per-image median scaling, every 10th frame. AbsRel / δ<1.25:
+
+| Model | Hamlyn `rectified05` | Hamlyn `rectified04` | Hamlyn `rectified17` | C3VD `trans_t2_b` |
+|---|---|---|---|---|
+| Official EndoDAC weights (SCARED) | 0.085 / 0.994 | 0.114 / 0.930 | 0.223 / 0.638 | 0.246 / 0.524 |
+| Our run, SCARED + Hamlyn + C3VD, 20 epochs | 0.592 / 0.294 | 0.725 / 0.314 | 0.605 / 0.460 | 0.282 / 0.505 |
+| Constant depth (reference) | 0.062 / 0.994 | 0.058 / 0.990 | 0.147 / 0.746 | 0.420 / 0.339 |
+
+A constant depth scores well on Hamlyn because the depth range within a frame is narrow, so
+Hamlyn AbsRel with median scaling says little on its own. These are clean-frame checks, not the
+challenge metric, which is computed on corrupted frames.
 
 ## Notes
 

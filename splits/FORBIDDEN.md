@@ -3,7 +3,9 @@
 EndoDepth-X participants may use the **train** and **val** splits of SCARED, Hamlyn and C3VD
 for anything (training, fine-tuning, model selection). Only the **test** split below is
 forbidden, for training and for model selection (Participation Rules, rule 6). The baseline
-scripts in this repository never download or extract it to disk.
+scripts never download the Hamlyn and C3VD test sequences and never extract the SCARED test
+keyframes; the SCARED `datasetN.zip` archives, which contain them, are deleted by
+`python -m edx.prepare` (unless `--keep_raw`).
 
 The challenge's pre-evaluation leaderboard uses the **val** frames corrupted with the published
 degradations, so the val data is allowed but is not a held-out estimate of the test score.
