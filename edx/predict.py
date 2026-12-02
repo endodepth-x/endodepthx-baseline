@@ -37,7 +37,6 @@ METADATA = {
     "external_data": "No",
     "pretraining": "Depth Anything ViT-B/14 weights (via EndoDAC), ImageNet ResNet-18 (pose/intrinsics nets)",
     "restoration_module": "No",
-    "ai_tools": "No",
 }
 
 
@@ -62,8 +61,12 @@ def main(argv=None):
                    help="image folder (folder mode), or base folder of manifest image_file paths")
     p.add_argument("--output", type=Path, default=os.environ.get("ENDODEPTH_OUTPUT", "predictions"))
     p.add_argument("--metadata", action="store_true", help="also write <output>/metadata.json")
+    p.add_argument("--ai_tools", help="your declaration for metadata.json (rule 15), e.g. 'No' or what you used; "
+                                      "required with --metadata")
     p.add_argument("--no_cuda", action="store_true")
     a = p.parse_args(argv)
+    if a.metadata and not a.ai_tools:
+        p.error("--metadata needs --ai_tools: declare whether you used AI tools (rule 15)")
     if not a.collection:
         p.error("--collection (or ENDODEPTH_COLLECTION) is required")
     device = torch.device("cuda" if torch.cuda.is_available() and not a.no_cuda else "cpu")
@@ -84,7 +87,8 @@ def main(argv=None):
         if k % 100 == 0:
             print(f"{k + 1}/{len(jobs)} {dst}", flush=True)
     if a.metadata:
-        (a.output / "metadata.json").write_text(json.dumps(METADATA, indent=2))
+        meta = dict(METADATA, ai_tools=a.ai_tools)
+        (a.output / "metadata.json").write_text(json.dumps(meta, indent=2))
     print(f"wrote {len(jobs)} depth maps to {out_root}")
     return 0
 
