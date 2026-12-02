@@ -87,7 +87,7 @@ open for participants.
 
 The baseline is self-supervised: EndoDAC never reads depth during training. For teams that want
 supervised (or semi-supervised) training, `edx.prepare` also writes the depth ground truth of
-the **train** sequences:
+the **train** and **val** sequences (val goes to `<collection>/val/`, same layout):
 
 | Collection | Depth ground truth in `data/prepared/` |
 |---|---|
@@ -95,7 +95,8 @@ the **train** sequences:
 | C3VD | `c3vd/<sequence>/<i>_depth.tiff` (16-bit TIFF, 0-65535 = 0-100 mm) |
 | SCARED | not included: the Drive mirror has RGB only. Request the official EndoVis 2019 release for SCARED depth. |
 
-The val (pre-evaluation) and test sequences are prepared as RGB only, with no depth.
+Test sequences are never downloaded. The pre-evaluation leaderboard scores degraded versions of
+the val frames, not the clean frames.
 
 ### C3VD and Google Drive quota
 

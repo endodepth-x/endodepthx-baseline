@@ -74,11 +74,7 @@ def test_prepare_layout(data):
     assert not list(out.rglob("keyframe4"))
     assert {p.name for p in (out / "hamlyn").iterdir()} == {"rectified01", "rectified05", "val"}
     assert {p.name for p in (out / "hamlyn" / "val").iterdir()} == {"rectified23"}
-    # val sequences are RGB only: no depth ground truth outside the train split
-    assert len(list((out / "hamlyn" / "val" / "rectified23" / "image01").iterdir())) == 6
-    assert not list((out / "hamlyn" / "val").rglob("depth0*"))
-    assert list((out / "c3vd" / "val" / "cecum_t4_a").glob("*_color.png"))
-    assert not list((out / "c3vd" / "val").rglob("*_depth.tiff"))
+    assert len(list((out / "hamlyn" / "val" / "rectified23" / "depth01").iterdir())) == 6
     for sub in ("image01", "image02", "depth01", "depth02"):
         assert len(list((out / "hamlyn" / "rectified01" / sub).iterdir())) == 6
     assert (out / "hamlyn" / "rectified01" / "intrinsics.txt").exists()
