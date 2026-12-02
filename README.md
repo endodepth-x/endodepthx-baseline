@@ -37,13 +37,33 @@ python -m edx.evaluate --data_path data/prepared --load_weights_folder logs/endo
 python -m edx.predict --load_weights_folder <weights> --collection scared --manifest <manifest_scared.csv> --output submission --metadata
 ```
 
-Google Drive often answers the C3VD files with *"Quota exceeded"*. The downloader then says so
-and continues with the other collections: re-run later (finished files are skipped, partial
-ones resume), or download the train zips in a browser signed in to Google and drop them into
-`data/raw/c3vd/`. Training works with whatever collections are prepared
-(`--collections scared hamlyn` to choose). If the Hamlyn SharePoint download fails, put the train (and val) `rectifiedNN.zip` files and
+Training works with whatever collections are prepared (`--collections scared hamlyn` to choose). If the Hamlyn SharePoint download fails, put the train (and val) `rectifiedNN.zip` files and
 `calibration/NN/intrinsics.txt` (or the whole-folder `hamlyn_data.zip`) in `data/raw/hamlyn/`
 and run `edx.prepare`.
+
+### Google Drive quota
+
+Google Drive often answers the C3VD files with *"Quota exceeded"*. The downloader then says so
+and continues with the other collections: re-run later (finished files are skipped, partial
+ones resume), or download the zips in a browser signed in to Google and drop them into
+`data/raw/c3vd/`. A fallback that works from a headless GPU machine is an authenticated,
+read-only [rclone](https://rclone.org/install/) remote (a throwaway Google account is fine):
+
+```bash
+# 0. install rclone on both machines: https://rclone.org/install/ (e.g. `sudo -v; curl https://rclone.org/install.sh | sudo bash`)
+# 1. on a machine with a browser; sign in when the page opens
+rclone authorize "drive" --drive-scope drive.readonly        # prints a token JSON
+# 2. on the GPU machine: a remote named gdrive with that token (or use the interactive `rclone config`)
+rclone config create gdrive drive scope drive.readonly token '<token JSON>'
+# 3. fetch every Drive file of the collection through the remote
+python -m edx.download c3vd --root data/raw --rclone-remote gdrive
+# 4. delete the token when done
+rclone config delete gdrive
+```
+
+With `--rclone-remote`, each Drive file is fetched with
+`rclone backend copyid gdrive: <FILE_ID> <dest_dir>/ --drive-acknowledge-abuse` (the file IDs
+are in `edx/download.py`); it works for `scared` too.
 
 ## Official splits
 
@@ -72,7 +92,7 @@ its files are copied here) and is not modified.
 
 | File | Role |
 |---|---|
-| `edx/download.py` | SCARED `dataset1-9.zip` (Drive mirror `13BsILXvoUpRarP63ViQuC7q3MYhHFOsH`), the 17 train + 4 val Hamlyn sequences + calibration (SharePoint `download.aspx` with the share's anonymous cookie), the 15 train + 3 val C3VD sequences + camera model (Drive). Never test sequences. Resumable; zips are tested before use; Drive quota errors are reported and skipped. |
+| `edx/download.py` | SCARED `dataset1-9.zip` (Drive mirror `13BsILXvoUpRarP63ViQuC7q3MYhHFOsH`), the 17 train + 4 val Hamlyn sequences + calibration (SharePoint `download.aspx` with the share's anonymous cookie), the 15 train + 3 val C3VD sequences + camera model (Drive). Never test sequences. Resumable; zips are tested before use; Drive quota errors are reported and skipped; `--rclone-remote` fetches Drive files through an authenticated rclone remote. |
 | `edx/prepare.py` | Writes the layout EndoDAC's dataset classes read: `scared/train/datasetN/keyframeM/data/left/frame_dataXXXXXX.png` (`SCAREDRAWDataset`; mirror frame `<i>.jpg` = split index `i` = `frame_data{i-1}`; datasets 8-9 go to `scared/test/`, EndoDAC's folder name for them), `hamlyn/rectifiedNN/{image01,image02,depth01,depth02}` (`HamlynDataset`), `c3vd/<seq>/<i>_color.png, <i>_depth.tiff` (`C3VDDataset`). Writes `splits/endovis/{train,val,test}_files.txt` + `gt_depths.npz` next to the data. Deletes raw archives under `--raw`. |
 | `edx/datasets.py` | `EDXDataset`: EndoDAC's `MonoDataset` for all three collections (frames 0, -1, +1 within a sequence; per-collection K). EndoDAC only has a SCARED training loader. |
 | `edx/train.py` | EndoDAC's `train_end_to_end.py` plus hooks: `datasets.SCAREDRAWDataset -> EDXDataset`, split lists read from `<data_path>/splits/`, CPU `torch.load`. |
