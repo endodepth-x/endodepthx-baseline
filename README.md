@@ -21,6 +21,10 @@ Hamlyn and C3VD together.
 
 ## Quickstart (Linux, CUDA 12, e.g. a RunPod pod with a network volume on `/workspace`)
 
+Requirements: an NVIDIA driver for CUDA 12, `git`, and `python3` with `venv`
+(Ubuntu: `sudo apt-get install git python3-venv`; `setup_env.sh` installs `python3-venv` itself,
+through `sudo` when not run as root).
+
 ```bash
 cd /workspace && git clone <this repo> endodepthx-baseline && cd endodepthx-baseline
 bash scripts/run_all.sh            # setup -> download -> prepare -> train -> evaluate
