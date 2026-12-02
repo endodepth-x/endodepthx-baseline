@@ -1,4 +1,4 @@
-# task notes (not part of the repository)
+# local notes
 TASK.md
 
 # third-party code cloned at setup time (EndoDAC has no licence; never commit it)
@@ -11,9 +11,6 @@ pretrained_model/
 predictions/
 *.pth
 *.tar.gz
-
-# browser cookies exported for Google Drive downloads
-cookies*.txt
 
 # python
 .venv/

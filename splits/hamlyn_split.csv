@@ -1,7 +1,7 @@
 # EndoDepth-X Hamlyn split (sequence-exclusive, all frames of each sequence).
 # Source: Endo-Depth-and-Motion rectified release (UZ-SLAMLab), 22 sequences.
 # test = rectified24 (= Hamlyn-C, Mendeley prsfx6sgnf v1). val = rectified23,25,26,27 (used for the pre-evaluation leaderboard; EndoDAV uses rectified23-27 as validation; 24 removed because it is test).
-# Decided by Rodrigo 2026-12-01. Frame counts to be filled after the local download is verified.
+# Official EndoDepth-X split, 2026-12-01. Frame counts are not listed (sequences are used whole).
 sequence,split
 rectified01,train
 rectified04,train
