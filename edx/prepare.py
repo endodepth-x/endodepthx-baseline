@@ -22,6 +22,8 @@ written as ``frame_data{i-1:06d}.png``, the name SCAREDRAWDataset builds for ind
 Hamlyn and C3VD: only the train and val sequences are extracted, never the test ones.
 Raw archives under ``--raw`` are deleted afterwards (they contain test data) unless
 ``--keep_raw``. Archives given with ``--scared_src/--hamlyn_src/--c3vd_src`` are never deleted.
+Re-running is safe: sequences already prepared (``.done``) are skipped, also when their archives
+are gone; unfinished downloads (``*.part``) are reported and ignored.
 """
 from __future__ import annotations
 
@@ -59,7 +61,11 @@ def _delete(files, raw: Path | None):
 def prepare_scared(src: Path, out: Path, workers: int) -> list[Path]:
     zips = _find(src, r"dataset[1-9]\.zip")
     if not zips:
-        raise FileNotFoundError(f"no datasetN.zip under {src}")
+        if (out / ".done").exists() or (out / "train").is_dir():
+            print(f"  no datasetN.zip under {src}; already prepared in {out}, skipped")
+        else:
+            print(f"  WARNING: no datasetN.zip under {src}; SCARED skipped")
+        return []
     pat = re.compile(r"(dataset(\d))/(keyframe\d)/data/(\d+)\.jpg$")
     test, val = set(splits.SCARED_TEST_KEYFRAMES), set(splits.SCARED_VAL_KEYFRAMES)
     for zp in zips:
@@ -295,6 +301,10 @@ def main(argv=None) -> int:
             print(f"{c}: {src} not found, skipped")
             continue
         print(f"{c}: {src} -> {a.out / c}")
+        parts = sorted(src.rglob("*.part")) if src.is_dir() else []
+        if parts:
+            print(f"  ignoring {len(parts)} unfinished download(s) (re-run edx.download to resume): "
+                  + ", ".join(q.name for q in parts))
         if c == "scared":
             used = prepare_scared(src, a.out / c, a.workers)
         elif c == "hamlyn":

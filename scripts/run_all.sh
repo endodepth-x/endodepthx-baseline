@@ -22,7 +22,7 @@ echo "== download"
 python -m edx.download all --root "$DATA/raw" --prepared "$DATA/prepared" \
   || echo "WARNING: some downloads failed (see above); continuing with the data that is there"
 
-echo "== prepare (train split only; raw archives are deleted afterwards)"
+echo "== prepare (train and val splits, never test; raw archives are deleted afterwards)"
 python -m edx.prepare --raw "$DATA/raw" --out "$DATA/prepared"
 
 RUN="$LOGS/$MODEL_NAME"

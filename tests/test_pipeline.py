@@ -103,6 +103,17 @@ def test_split_lists(data):
     assert gt.shape[1:] == (58, 72)
 
 
+def test_prepare_rerun(data):
+    """Re-running after the raw zips were consumed skips prepared collections; .part files are ignored."""
+    raw, out = data
+    (raw / "scared" / "dataset3.zip.part").write_bytes(b"partial")
+    (raw / "c3vd" / "cecum_t1_b.zip.part").write_bytes(b"partial")
+    before = (out / "splits" / "endovis" / "train_files.txt").read_text()
+    assert prepare.main(["--raw", str(raw), "--out", str(out), "--workers", "2"]) == 0
+    assert (out / "splits" / "endovis" / "train_files.txt").read_text() == before
+    assert (raw / "scared" / "dataset3.zip.part").exists()  # left for the downloader to resume
+
+
 def test_scared_split_mapping():
     lines = splits.scared_split_lines("train") + splits.scared_split_lines("val") + splits.scared_split_lines("test")
     assert len(lines) == 17607
