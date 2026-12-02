@@ -7,7 +7,8 @@ This is EndoDAC's ``train_end_to_end.py`` with three runtime hooks, no change to
 1. ``datasets.SCAREDRAWDataset`` -> ``edx.datasets.EDXDataset`` (adds Hamlyn and C3VD items);
 2. the split lists are read from ``<data_path>/splits/endovis/`` (written by ``edx.prepare``)
    instead of EndoDAC's ``splits/endovis/``: train = official train split minus the internal
-   hold-outs, val = hold-outs, "test" = Hamlyn hold-out frames with ``gt_depths.npz``. EndoDAC
+   hold-outs, val = hold-outs, "test" = Hamlyn hold-out frames with ``gt_depths.npz`` (the C3VD
+   hold-out when Hamlyn is not prepared). EndoDAC
    evaluates on its test list after every epoch to keep the best checkpoint, so this keeps model
    selection on train-split data only (stock EndoDAC would use SCARED test keyframes);
 3. ``torch.load`` maps tensors to the CPU when CUDA is not available.
@@ -31,7 +32,8 @@ def _collection(line: str) -> str:
 
 def patch_endodac(data_path: str, collections=("scared", "hamlyn", "c3vd")):
     """Apply the hooks and return EndoDAC's Trainer class. Train/val items of collections not in
-    ``collections`` are dropped (the Hamlyn hold-out used for checkpoint selection is kept)."""
+    ``collections`` are dropped (the test list, i.e. the Hamlyn or C3VD hold-out used for
+    checkpoint selection, is kept)."""
     root = setup_endodac()
     import datasets
     import trainer_end_to_end as te

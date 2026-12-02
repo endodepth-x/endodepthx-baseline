@@ -291,7 +291,8 @@ def main(argv=None) -> int:
     p.add_argument("--max_frames_per_sequence", type=int, default=2000,
                    help="evenly subsample long Hamlyn/C3VD sequences in the train list (0 = all); "
                         "keeps Hamlyn rectified08 (14k frames) from dominating")
-    p.add_argument("--test_stride", type=int, default=5, help="stride over the Hamlyn hold-out for gt_depths.npz")
+    p.add_argument("--test_stride", type=int, default=5, help="stride over the Hamlyn hold-out (the C3VD hold-out when Hamlyn is not "
+                        "prepared) for test_files.txt and gt_depths.npz")
     p.add_argument("--workers", type=int, default=8)
     a = p.parse_args(argv)
 
