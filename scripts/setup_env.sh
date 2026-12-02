@@ -5,16 +5,17 @@
 #   bash scripts/setup_env.sh            # venv in ./.venv (on RunPod keep the repo under /workspace)
 #   EDX_VENV=/workspace/venvs/edx bash scripts/setup_env.sh
 #
-# EndoDAC pins torch 2.0.0/cu117 + xformers 0.0.18; CUDA 12 machines use torch 2.4.1/cu121 +
-# xformers 0.0.28.post1 instead (EndoDAC runs unchanged; xformers is optional for it).
-# cuml (in EndoDAC's requirements) is only used by its 3D visualisation scripts and is not installed.
+# EndoDAC pins torch 2.0.0/cu117 + xformers 0.0.18; CUDA 12 machines use torch 2.4.1/cu124 +
+# xformers 0.0.28.post1 (cu124 index) instead (EndoDAC runs unchanged; xformers is optional for it).
+# cuml, open3d and submitit (in EndoDAC's requirements) are only used by its visualisation
+# scripts and are not installed. Validated on RunPod: python 3.11, torch 2.4.1+cu124.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 ENDODAC_URL=https://github.com/BeileiCui/EndoDAC
 ENDODAC_COMMIT=22ec911b270d056fdd7f430474e4be407cce8287
 DEPTH_ANYTHING_ID=163ILZcnz_-IUoIgy1UF_r7PAQBqgDbll
-TORCH_INDEX=${TORCH_INDEX:-https://download.pytorch.org/whl/cu121}
+TORCH_INDEX=${TORCH_INDEX:-https://download.pytorch.org/whl/cu124}
 VENV=${EDX_VENV:-.venv}
 PY=${PYTHON:-python3}
 
