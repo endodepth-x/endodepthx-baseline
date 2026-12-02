@@ -11,8 +11,9 @@ container; defaults come from ENDODEPTH_COLLECTION / ENDODEPTH_INPUT / ENDODEPTH
     python -m edx.predict --load_weights_folder W --collection hamlyn --input /input --output /output
 
 mirrors every image under ``--input`` to ``<output>/predictions/<collection>/<same path>.png``.
-Depth is written at the input resolution as ``round(depth * 256)``, clipped to [1, 65535]
-(the scale is free: predictions are aligned to the ground truth before scoring; 0 = invalid).
+Depth is written at the input resolution, scaled per image so that its median is 10000 and
+clipped to [1, 65535]: the scale is free (predictions are aligned to the ground truth before
+scoring) and this keeps 16-bit precision for EndoDAC's small self-supervised depth values.
 """
 from __future__ import annotations
 
@@ -30,7 +31,7 @@ from PIL import Image
 
 from .evaluate import load_depth_model, predict_depth
 
-SCALE = 256.0
+MEDIAN_VALUE = 10000.0
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff")
 METADATA = {
     "external_data": "No",
@@ -46,7 +47,7 @@ def write_depth(model, size, device, src: Path, dst: Path):
     x = torch.from_numpy(np.asarray(img.resize((size[1], size[0]), Image.LANCZOS), dtype=np.float32) / 255.0)
     depth = predict_depth(model, x.permute(2, 0, 1)[None].to(device), size)
     depth = cv2.resize(depth, (w, h), interpolation=cv2.INTER_LINEAR)
-    out = np.clip(np.round(depth * SCALE), 1, 65535).astype(np.uint16)
+    out = np.clip(np.round(depth * (MEDIAN_VALUE / np.median(depth))), 1, 65535).astype(np.uint16)
     dst.parent.mkdir(parents=True, exist_ok=True)
     cv2.imwrite(str(dst), out)
 
