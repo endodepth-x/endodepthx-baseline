@@ -11,7 +11,8 @@
 * C3VD    - the 15 train and 3 val sequences (Google Drive, one zip per sequence) and the camera
             model (kept for reference; the pinhole K derived from it is in edx/datasets.py).
 
-Test sequences are never downloaded. The val split is allowed data (the challenge's
+Test sequences are never downloaded. Hamlyn and C3VD archives include depth ground truth;
+``edx.prepare`` keeps it for train sequences only (for supervised training) and drops it for val. The val split is allowed data (the challenge's
 pre-evaluation leaderboard uses its frames corrupted with the published degradations).
 
 Google Drive often answers popular files (C3VD) with a "Quota exceeded" page. The script then

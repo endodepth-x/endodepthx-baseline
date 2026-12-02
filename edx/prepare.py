@@ -13,8 +13,13 @@ Output (``--out``, used as EndoDAC's ``--data_path``)::
 
 The official val split (allowed data; the pre-evaluation leaderboard uses these frames with the
 published degradations) is extracted to ``scared/val/datasetN/keyframe3/data/left/``,
-``hamlyn/val/rectifiedNN/`` and ``c3vd/val/<sequence>/``, same layouts. The baseline does not
-train on it: its train list is the official train split minus the internal hold-outs.
+``hamlyn/val/rectifiedNN/`` and ``c3vd/val/<sequence>/``, same layouts but RGB only: depth ground
+truth is written for train sequences only, never for val or test. The baseline does not train on
+val: its train list is the official train split minus the internal hold-outs.
+
+Depth ground truth: EndoDAC is self-supervised and never reads it for training; it is kept for
+teams that want supervised training (Hamlyn ``depth01/depth02``, C3VD ``<i>_depth.tiff``, train
+sequences only). The SCARED mirror has no depth (official EndoVis 2019 release needed).
 
 SCARED: the mirror zips hold whole datasets; the test keyframes (dataset1/keyframe3,
 dataset2-7/keyframe4) are never written. Mirror frame ``<i>.jpg`` is split index ``i`` and is
@@ -119,11 +124,11 @@ def prepare_scared(src: Path, out: Path, workers: int) -> list[Path]:
 
 # --------------------------------------------------------------------------- Hamlyn
 
-def _extract_hamlyn_zip(z: zipfile.ZipFile, seq: str, out: Path) -> None:
+def _extract_hamlyn_zip(z: zipfile.ZipFile, seq: str, out: Path, depth: bool = True) -> None:
     pat = re.compile(r"(?:.*/)?" + seq + r"/((?:image0[12]|depth0[12])/[^/]+\.(?:jpg|png))$")
     for name in z.namelist():
         m = pat.match(name)
-        if m:
+        if m and (depth or not m.group(1).startswith("depth")):
             dst = out / seq / m.group(1)
             dst.parent.mkdir(parents=True, exist_ok=True)
             with z.open(name) as f, open(dst, "wb") as g:
@@ -149,7 +154,7 @@ def prepare_hamlyn(src: Path, out: Path) -> list[Path]:
         intr = calib[0].read_text() if calib else None
         if loose:
             with zipfile.ZipFile(loose[0]) as z:
-                _extract_hamlyn_zip(z, seq, base)
+                _extract_hamlyn_zip(z, seq, base, depth=base == out)
         else:
             found = False
             for p in outer:
@@ -161,7 +166,7 @@ def prepare_hamlyn(src: Path, out: Path) -> list[Path]:
                         intr = z.read(c).decode() if c else None
                     if member:
                         with zipfile.ZipFile(z.open(member)) as inner:
-                            _extract_hamlyn_zip(inner, seq, base)
+                            _extract_hamlyn_zip(inner, seq, base, depth=base == out)
                         found = True
                         break
             if not found:
@@ -182,7 +187,7 @@ def prepare_hamlyn(src: Path, out: Path) -> list[Path]:
 
 def prepare_c3vd(src: Path, out: Path) -> list[Path]:
     """Extract colour, depth (renamed <i>_depth.tiff as c3vd_dataset.py expects) and pose.
-    Train sequences go to ``out``, val sequences to ``out/val``."""
+    Train sequences go to ``out``, val sequences to ``out/val`` without depth."""
     zips = {p.stem: p for p in _find(src, r"[a-z]+_t\d_[a-z]\.zip")}
     todo = [(seq, out) for seq in splits.c3vd_train_sequences()] + [(seq, out / "val") for seq in splits.C3VD_VAL]
     for seq, base in todo:
@@ -198,6 +203,8 @@ def prepare_c3vd(src: Path, out: Path) -> list[Path]:
             for name in z.namelist():
                 m = re.search(r"(?:^|/)(\d+)_(color\.png|depth\.tiff)$", name)
                 if m:
+                    if m.group(2) == "depth.tiff" and base != out:  # no val depth
+                        continue
                     dst = base / seq / f"{int(m.group(1))}_{m.group(2)}"
                     n += m.group(2) == "color.png"
                 elif name.endswith("pose.txt"):

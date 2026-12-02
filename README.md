@@ -83,6 +83,20 @@ train on SCARED only and use Hamlyn for evaluation. Training on SCARED (and C3VD
 Hamlyn for evaluation is the safer start; filtering static Hamlyn clips or adding automasking is
 open for participants.
 
+### Supervised training (depth ground truth)
+
+The baseline is self-supervised: EndoDAC never reads depth during training. For teams that want
+supervised (or semi-supervised) training, `edx.prepare` also writes the depth ground truth of
+the **train** sequences:
+
+| Collection | Depth ground truth in `data/prepared/` |
+|---|---|
+| Hamlyn | `hamlyn/rectifiedNN/depth01/`, `depth02/` (16-bit PNG, mm) |
+| C3VD | `c3vd/<sequence>/<i>_depth.tiff` (16-bit TIFF, 0-65535 = 0-100 mm) |
+| SCARED | not included: the Drive mirror has RGB only. Request the official EndoVis 2019 release for SCARED depth. |
+
+The val (pre-evaluation) and test sequences are prepared as RGB only, with no depth.
+
 ### C3VD and Google Drive quota
 
 The C3VD files are on Google Drive and often return "Quota exceeded". Re-running the download
