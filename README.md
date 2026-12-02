@@ -4,18 +4,20 @@ Official baseline of the **EndoDepth-X** challenge (ISBI 2027): self-supervised 
 with [EndoDAC](https://github.com/BeileiCui/EndoDAC), trained on the train splits of SCARED,
 Hamlyn and C3VD together.
 
-> ## Do not train on these
+> ## Do not train on the test split
 >
-> | Collection | Test | Pre-evaluation |
-> |---|---|---|
-> | SCARED (whole keyframes) | `dataset1/keyframe3`, `dataset2..7/keyframe4` | `dataset2..7/keyframe3` |
-> | Hamlyn | `rectified24` | `rectified23`, `rectified25`, `rectified26`, `rectified27` |
-> | C3VD | `cecum_t4_b`, `desc_t4_a`, `sigmoid_t3_b`, `trans_t4_b` | `cecum_t4_a`, `sigmoid_t3_a`, `trans_t4_a` |
+> | Collection | Test (forbidden for training and model selection) |
+> |---|---|
+> | SCARED (whole keyframes) | `dataset1/keyframe3`, `dataset2..7/keyframe4` |
+> | Hamlyn | `rectified24` |
+> | C3VD | `cecum_t4_b`, `desc_t4_a`, `sigmoid_t3_b`, `trans_t4_b` |
 >
-> **SCARED-C, Hamlyn-C and C3VD-C are out of bounds** (training and model selection).
-> Full list: [`splits/FORBIDDEN.md`](splits/FORBIDDEN.md). The scripts below never keep any of
-> this on disk: SCARED zips are extracted and the forbidden keyframes deleted right away;
-> Hamlyn and C3VD forbidden sequences are never downloaded or extracted.
+> **SCARED-C, Hamlyn-C and C3VD-C are out of bounds** too (they corrupt the test split).
+> The **train and val splits are allowed for any use**; the challenge's pre-evaluation
+> leaderboard uses the val frames corrupted with the published degradations.
+> Full list: [`splits/FORBIDDEN.md`](splits/FORBIDDEN.md). The scripts below never keep test
+> data on disk: SCARED test keyframes are skipped when the zips are extracted, Hamlyn and C3VD
+> test sequences are never downloaded or extracted.
 
 ## Quickstart (Linux, CUDA 12, e.g. a RunPod pod with a network volume on `/workspace`)
 
@@ -39,21 +41,23 @@ Google Drive often answers the C3VD files with *"Quota exceeded"*. The downloade
 and continues with the other collections: re-run later (finished files are skipped, partial
 ones resume), or download the train zips in a browser signed in to Google and drop them into
 `data/raw/c3vd/`. Training works with whatever collections are prepared
-(`--collections scared hamlyn` to choose). If the Hamlyn SharePoint download fails, put the train `rectifiedNN.zip` files and
+(`--collections scared hamlyn` to choose). If the Hamlyn SharePoint download fails, put the train (and val) `rectifiedNN.zip` files and
 `calibration/NN/intrinsics.txt` (or the whole-folder `hamlyn_data.zip`) in `data/raw/hamlyn/`
 and run `edx.prepare`.
 
 ## Official splits
 
-| Collection | Train | Pre-evaluation | Test | Source |
+| Collection | Train | Val (allowed; pre-evaluation leaderboard) | Test (forbidden) | Source |
 |---|---|---|---|---|
 | SCARED | 22 keyframes, 15,351 frames (`splits/scared/train_files.txt`) | `dataset2..7/keyframe3` | `dataset1/keyframe3`, `dataset2..7/keyframe4` | AF-SfMLearner `splits/endovis` @53d01a4 (MIT) |
 | Hamlyn | 17 sequences: 01, 04, 05, 06, 08, 09, 11, 12, 14-22 | 23, 25, 26, 27 | 24 | `splits/hamlyn_split.csv` (Endo-Depth-and-Motion rectified release) |
 | C3VD | 15 sequences (`split == train`) | `cecum_t4_a`, `sigmoid_t3_a`, `trans_t4_a` | `cecum_t4_b`, `desc_t4_a`, `sigmoid_t3_b`, `trans_t4_b` | `splits/c3vd_split.csv` |
 
-SCARED cannot be split by archive (pre-evaluation and test keyframes sit inside
-`dataset1-7.zip`): extract everything, **delete `dataset1/keyframe3` and `dataset2-7/keyframe3`
-and `keyframe4`**, then train. `edx.prepare` does exactly that.
+SCARED cannot be split by archive (val and test keyframes sit inside `dataset1-7.zip`):
+`edx.prepare` never writes the test keyframes (`dataset1/keyframe3`, `dataset2-7/keyframe4`)
+and puts the val keyframes (`dataset2-7/keyframe3`) under `scared/val/`. Hamlyn and C3VD val
+sequences go to `hamlyn/val/` and `c3vd/val/`. The baseline's train list is the official train
+split minus the internal hold-outs; it does not train on val.
 
 Internal validation (to check that training works, and for EndoDAC's per-epoch checkpoint
 selection) uses one **train** sequence per collection, held out from training:
@@ -68,12 +72,12 @@ its files are copied here) and is not modified.
 
 | File | Role |
 |---|---|
-| `edx/download.py` | SCARED `dataset1-9.zip` (Drive mirror `13BsILXvoUpRarP63ViQuC7q3MYhHFOsH`), the 17 Hamlyn train sequences + calibration (SharePoint `download.aspx` with the share's anonymous cookie), the 15 C3VD train sequences + camera model (Drive). Resumable; zips are tested before use; Drive quota errors are reported and skipped. |
+| `edx/download.py` | SCARED `dataset1-9.zip` (Drive mirror `13BsILXvoUpRarP63ViQuC7q3MYhHFOsH`), the 17 train + 4 val Hamlyn sequences + calibration (SharePoint `download.aspx` with the share's anonymous cookie), the 15 train + 3 val C3VD sequences + camera model (Drive). Never test sequences. Resumable; zips are tested before use; Drive quota errors are reported and skipped. |
 | `edx/prepare.py` | Writes the layout EndoDAC's dataset classes read: `scared/train/datasetN/keyframeM/data/left/frame_dataXXXXXX.png` (`SCAREDRAWDataset`; mirror frame `<i>.jpg` = split index `i` = `frame_data{i-1}`; datasets 8-9 go to `scared/test/`, EndoDAC's folder name for them), `hamlyn/rectifiedNN/{image01,image02,depth01,depth02}` (`HamlynDataset`), `c3vd/<seq>/<i>_color.png, <i>_depth.tiff` (`C3VDDataset`). Writes `splits/endovis/{train,val,test}_files.txt` + `gt_depths.npz` next to the data. Deletes raw archives under `--raw`. |
 | `edx/datasets.py` | `EDXDataset`: EndoDAC's `MonoDataset` for all three collections (frames 0, -1, +1 within a sequence; per-collection K). EndoDAC only has a SCARED training loader. |
 | `edx/train.py` | EndoDAC's `train_end_to_end.py` plus hooks: `datasets.SCAREDRAWDataset -> EDXDataset`, split lists read from `<data_path>/splits/`, CPU `torch.load`. |
 | `edx/evaluate.py` | AbsRel, SqRel, RMSE, RMSElog, a1-a3 with median scaling on the Hamlyn and C3VD hold-outs, using EndoDAC's `HamlynDataset`/`C3VDDataset` and `compute_errors`; writes JSON. |
-| `edx/predict.py` | 16-bit PNG linear depth at input resolution, from a pre-evaluation manifest or a folder (test-phase container layout, `ENDODEPTH_*` variables). |
+| `edx/predict.py` | 16-bit PNG linear depth at input resolution, from a pre-evaluation (val) manifest or a folder (test-phase container layout, `ENDODEPTH_*` variables). |
 
 Training data per epoch: SCARED 15,160 frames (train list minus the hold-out); Hamlyn and C3VD
 all frames with both neighbours, long sequences evenly subsampled to at most 2,000 frames
@@ -102,12 +106,12 @@ EndoDAC learns the intrinsics by default (`--learn_intrinsics True`), so K is on
 
 Reference numbers on the internal hold-outs will be added after the reference run on a 24 GB
 GPU (EndoDAC defaults: 20 epochs, batch 8, lr 1e-4). They are a sanity check only; the
-challenge ranks on the corrupted pre-evaluation and test frames.
+challenge ranks on the corrupted val (pre-evaluation leaderboard) and test frames.
 
 ## Tests
 
 `pytest` builds a tiny synthetic SCARED/Hamlyn/C3VD fixture, runs `edx.prepare` on it (checking
-that forbidden keyframes/sequences are not kept and raw archives are deleted), loads items of
+that test keyframes/sequences are not kept, val ones go under `val/`, and raw archives are deleted), loads items of
 each collection and runs one EndoDAC optimisation step on CPU with random weights.
 
 ## Licences and citation

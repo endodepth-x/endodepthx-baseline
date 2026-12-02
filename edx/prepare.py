@@ -11,12 +11,16 @@ Output (``--out``, used as EndoDAC's ``--data_path``)::
     c3vd/<sequence>/<i>_color.png, <i>_depth.tiff, pose.txt         datasets/c3vd_dataset.py
     splits/endovis/{train,val,test}_files.txt, gt_depths.npz         split lists read by EndoDAC's Trainer
 
-SCARED: the mirror zips hold whole datasets, so everything is extracted and the pre-evaluation
-and test keyframes (dataset1/keyframe3, dataset2-7/keyframe3 and keyframe4) are deleted right
-after. Mirror frame ``<i>.jpg`` is split index ``i`` and is written as
-``frame_data{i-1:06d}.png``, the name SCAREDRAWDataset builds for index ``i``.
-Hamlyn and C3VD: only the train sequences are extracted.
-Raw archives under ``--raw`` are deleted afterwards (they contain forbidden data) unless
+The official val split (allowed data; the pre-evaluation leaderboard uses these frames with the
+published degradations) is extracted to ``scared/val/datasetN/keyframe3/data/left/``,
+``hamlyn/val/rectifiedNN/`` and ``c3vd/val/<sequence>/``, same layouts. The baseline does not
+train on it: its train list is the official train split minus the internal hold-outs.
+
+SCARED: the mirror zips hold whole datasets; the test keyframes (dataset1/keyframe3,
+dataset2-7/keyframe4) are never written. Mirror frame ``<i>.jpg`` is split index ``i`` and is
+written as ``frame_data{i-1:06d}.png``, the name SCAREDRAWDataset builds for index ``i``.
+Hamlyn and C3VD: only the train and val sequences are extracted, never the test ones.
+Raw archives under ``--raw`` are deleted afterwards (they contain test data) unless
 ``--keep_raw``. Archives given with ``--scared_src/--hamlyn_src/--c3vd_src`` are never deleted.
 """
 from __future__ import annotations
@@ -57,14 +61,19 @@ def prepare_scared(src: Path, out: Path, workers: int) -> list[Path]:
     if not zips:
         raise FileNotFoundError(f"no datasetN.zip under {src}")
     pat = re.compile(r"(dataset(\d))/(keyframe\d)/data/(\d+)\.jpg$")
+    test, val = set(splits.SCARED_TEST_KEYFRAMES), set(splits.SCARED_VAL_KEYFRAMES)
     for zp in zips:
         with zipfile.ZipFile(zp) as z:
             jobs = []
             for name in z.namelist():
                 m = pat.match(name)
-                if not m:
+                kf = m and f"{m.group(1)}/{m.group(3)}"
+                if not m or kf in test:
                     continue
-                part = "train" if int(m.group(2)) < 8 else "test"  # EndoDAC's folder convention
+                if kf in val:
+                    part = "val"
+                else:
+                    part = "train" if int(m.group(2)) < 8 else "test"  # EndoDAC's folder convention
                 d = out / part / m.group(1) / m.group(3) / "data" / "left"
                 jobs.append((name, d / f"frame_data{int(m.group(4)) - 1:06d}.png"))
 
@@ -79,12 +88,12 @@ def prepare_scared(src: Path, out: Path, workers: int) -> list[Path]:
             with ThreadPoolExecutor(workers) as ex:
                 list(ex.map(work, jobs))
         print(f"  {zp.name}: {len(jobs)} frames", flush=True)
-    # Remove pre-evaluation and test keyframes.
-    for kf in splits.SCARED_PREEVAL_KEYFRAMES + splits.SCARED_TEST_KEYFRAMES:
+    # Test keyframes are never written; remove any left by an older version of this script.
+    for kf in splits.SCARED_TEST_KEYFRAMES:
         d = out / "train" / kf
         if d.exists():
             shutil.rmtree(d)
-            print(f"  deleted forbidden keyframe {kf}")
+            print(f"  deleted test keyframe {kf}")
     # Every train split entry of the extracted keyframes, and its two neighbours, must exist.
     absent = set()
     for folder, idx in splits.scared_split_lines("train"):
@@ -116,22 +125,25 @@ def _extract_hamlyn_zip(z: zipfile.ZipFile, seq: str, out: Path) -> None:
 
 
 def prepare_hamlyn(src: Path, out: Path) -> list[Path]:
-    """Accepts loose rectifiedNN.zip + calibration/NN/intrinsics.txt, or the whole-folder zip."""
+    """Accepts loose rectifiedNN.zip + calibration/NN/intrinsics.txt, or the whole-folder zip.
+    Train sequences go to ``out``, val sequences to ``out/val``."""
     archives = []
-    for seq in splits.hamlyn_train_sequences():
-        num, done = seq[-2:], out / seq / ".done"
+    todo = [(seq, out) for seq in splits.hamlyn_train_sequences()] + [(seq, out / "val") for seq in splits.HAMLYN_VAL]
+    for seq, base in todo:
+        num, done = seq[-2:], base / seq / ".done"
+        tag = " (val)" if base != out else ""
         loose = _find(src, f"{seq}.zip")
         calib = [p for p in _find(src, "intrinsics.txt") if p.parent.name == num]
         outer = [p for p in _find(src, r".*\.zip") if not re.fullmatch(r"rectified\d\d\.zip", p.name)]
         archives += loose + outer
         if done.exists():
             continue
-        if (out / seq).exists():
-            shutil.rmtree(out / seq)
+        if (base / seq).exists():
+            shutil.rmtree(base / seq)
         intr = calib[0].read_text() if calib else None
         if loose:
             with zipfile.ZipFile(loose[0]) as z:
-                _extract_hamlyn_zip(z, seq, out)
+                _extract_hamlyn_zip(z, seq, base)
         else:
             found = False
             for p in outer:
@@ -143,19 +155,19 @@ def prepare_hamlyn(src: Path, out: Path) -> list[Path]:
                         intr = z.read(c).decode() if c else None
                     if member:
                         with zipfile.ZipFile(z.open(member)) as inner:
-                            _extract_hamlyn_zip(inner, seq, out)
+                            _extract_hamlyn_zip(inner, seq, base)
                         found = True
                         break
             if not found:
-                print(f"  {seq}: NOT FOUND under {src}")
+                print(f"  {seq}{tag}: NOT FOUND under {src}")
                 continue
         if intr is None:
             raise FileNotFoundError(f"calibration/{num}/intrinsics.txt not found under {src}")
-        (out / seq / "intrinsics.txt").write_text(intr)
-        n = len(list((out / seq / "image01").glob("*.jpg")))
+        (base / seq / "intrinsics.txt").write_text(intr)
+        n = len(list((base / seq / "image01").glob("*.jpg")))
         done.write_text(str(n))
-        print(f"  {seq}: {n} frames", flush=True)
-    for seq in splits.HAMLYN_PREEVAL + splits.HAMLYN_TEST:  # never keep these
+        print(f"  {seq}{tag}: {n} frames", flush=True)
+    for seq in splits.HAMLYN_TEST:  # never extracted
         archives += _find(src, f"{seq}.zip")
     return archives
 
@@ -163,33 +175,35 @@ def prepare_hamlyn(src: Path, out: Path) -> list[Path]:
 # --------------------------------------------------------------------------- C3VD
 
 def prepare_c3vd(src: Path, out: Path) -> list[Path]:
-    """Extract colour, depth (renamed <i>_depth.tiff as c3vd_dataset.py expects) and pose."""
+    """Extract colour, depth (renamed <i>_depth.tiff as c3vd_dataset.py expects) and pose.
+    Train sequences go to ``out``, val sequences to ``out/val``."""
     zips = {p.stem: p for p in _find(src, r"[a-z]+_t\d_[a-z]\.zip")}
-    for seq in splits.c3vd_train_sequences():
-        done = out / seq / ".done"
+    todo = [(seq, out) for seq in splits.c3vd_train_sequences()] + [(seq, out / "val") for seq in splits.C3VD_VAL]
+    for seq, base in todo:
+        done, tag = base / seq / ".done", " (val)" if base != out else ""
         if done.exists():
             continue
         if seq not in zips:
-            print(f"  {seq}: NOT FOUND under {src}")
+            print(f"  {seq}{tag}: NOT FOUND under {src}")
             continue
-        (out / seq).mkdir(parents=True, exist_ok=True)
+        (base / seq).mkdir(parents=True, exist_ok=True)
         n = 0
         with zipfile.ZipFile(zips[seq]) as z:
             for name in z.namelist():
                 m = re.search(r"(?:^|/)(\d+)_(color\.png|depth\.tiff)$", name)
                 if m:
-                    dst = out / seq / f"{int(m.group(1))}_{m.group(2)}"
+                    dst = base / seq / f"{int(m.group(1))}_{m.group(2)}"
                     n += m.group(2) == "color.png"
                 elif name.endswith("pose.txt"):
-                    dst = out / seq / "pose.txt"
+                    dst = base / seq / "pose.txt"
                 else:
                     continue
                 with z.open(name) as f, open(dst, "wb") as g:
                     shutil.copyfileobj(f, g)
         done.write_text(str(n))
-        print(f"  {seq}: {n} frames", flush=True)
-    forbidden = [p for s, p in zips.items() if s in splits.C3VD_PREEVAL + splits.C3VD_TEST]
-    return [p for s, p in zips.items() if s in splits.c3vd_train_sequences()] + forbidden
+        print(f"  {seq}{tag}: {n} frames", flush=True)
+    used = set(splits.c3vd_train_sequences()) | set(splits.C3VD_VAL) | set(splits.C3VD_TEST)  # test: never extracted
+    return [p for s, p in zips.items() if s in used]
 
 
 # --------------------------------------------------------------------------- split lists
@@ -212,7 +226,7 @@ def _cap(idx: list[int], cap: int) -> list[int]:
 
 def write_splits(out: Path, cap: int, test_stride: int) -> dict:
     """train/val/test lists for EndoDAC's Trainer. val/test are the internal hold-outs taken from
-    the train split (splits/internal_val.md), never pre-evaluation or test data."""
+    the train split (splits/internal_val.md), never official val or test data."""
     train, val, test, counts = [], [], [], {}
     ho = splits.HOLDOUT
     for folder, idx in splits.scared_split_lines("train"):

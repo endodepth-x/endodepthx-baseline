@@ -2,8 +2,9 @@
 
 The baseline needs a validation signal to check that training works and to pick a checkpoint.
 It is taken **from the train split only**: one train sequence per collection is held out from
-training (`python -m edx.train` excludes them unless `--use_holdout_for_training` is given).
-No pre-evaluation or test data is used.
+training (`python -m edx.prepare` writes them to the val/test lists, not to the train list).
+The baseline uses neither the official val split nor the test split for this; participants may
+use the val split (`splits/FORBIDDEN.md`), the test split is forbidden.
 
 | Collection | Hold-out | Frames | Why | Metric |
 |---|---|---|---|---|
@@ -12,4 +13,5 @@ No pre-evaluation or test data is used.
 | C3VD | `trans_t2_b` | 103 | small train sequence with depth | same as Hamlyn |
 
 These hold-outs are an engineering check, not the challenge metric. The challenge ranks on the
-corrupted pre-evaluation and test frames, which are never available to this repository.
+val frames (pre-evaluation leaderboard) and the test frames, both corrupted with the published
+degradations.

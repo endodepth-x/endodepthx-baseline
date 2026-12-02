@@ -30,15 +30,16 @@ def _png(arr):
 def data(tmp_path_factory):
     root = tmp_path_factory.mktemp("edx")
     raw = root / "raw"
-    # SCARED: dataset2 with a train keyframe and a pre-evaluation keyframe.
+    # SCARED: dataset2 with a train, a val and a test keyframe.
     (raw / "scared").mkdir(parents=True)
     with zipfile.ZipFile(raw / "scared" / "dataset2.zip", "w") as z:
-        for kf, n in (("keyframe1", 88), ("keyframe3", 4)):
+        for kf, n in (("keyframe1", 88), ("keyframe3", 4), ("keyframe4", 4)):
             for i in range(1, n + 1):
                 z.writestr(f"dataset2/{kf}/data/{i}.jpg", _jpg(64, 52))
-    # Hamlyn: two train sequences (rectified05 is the hold-out) and a forbidden one.
+    # Hamlyn: two train sequences (rectified05 is the hold-out), a val one and a test one.
     (raw / "hamlyn").mkdir()
-    for seq, (w, h) in (("rectified01", (64, 48)), ("rectified05", (72, 58)), ("rectified24", (64, 48))):
+    for seq, (w, h) in (("rectified01", (64, 48)), ("rectified05", (72, 58)), ("rectified23", (64, 48)),
+                        ("rectified24", (64, 48))):
         with zipfile.ZipFile(raw / "hamlyn" / f"{seq}.zip", "w") as z:
             for i in range(6):
                 for cam in ("01", "02"):
@@ -48,9 +49,9 @@ def data(tmp_path_factory):
         c = raw / "hamlyn" / "calibration" / seq[-2:]
         c.mkdir(parents=True)
         (c / "intrinsics.txt").write_text(f"40 0 {w / 2} 0\n0 40 {h / 2} 0\n0 0 1 0\n")
-    # C3VD: one train sequence (unpadded colour names, padded depth names) and a test one.
+    # C3VD: one train sequence (unpadded colour names, padded depth names), a val and a test one.
     (raw / "c3vd").mkdir()
-    for seq in ("cecum_t1_a", "trans_t4_b"):
+    for seq in ("cecum_t1_a", "cecum_t4_a", "trans_t4_b"):
         with zipfile.ZipFile(raw / "c3vd" / f"{seq}.zip", "w") as z:
             for i in range(5):
                 z.writestr(f"{seq}/{i}_color.png", _png(RNG.integers(0, 255, (1080, 1350, 3), dtype=np.uint8)))
@@ -67,15 +68,22 @@ def test_prepare_layout(data):
     left = out / "scared" / "train" / "dataset2" / "keyframe1" / "data" / "left"
     assert sorted(p.name for p in left.iterdir())[:2] == ["frame_data000000.png", "frame_data000001.png"]
     assert len(list(left.iterdir())) == 88
-    assert not (out / "scared" / "train" / "dataset2" / "keyframe3").exists()  # pre-evaluation deleted
-    assert {p.name for p in (out / "hamlyn").iterdir()} == {"rectified01", "rectified05"}
+    assert not (out / "scared" / "train" / "dataset2" / "keyframe3").exists()
+    assert not (out / "scared" / "train" / "dataset2" / "keyframe4").exists()  # test never written
+    assert len(list((out / "scared" / "val" / "dataset2" / "keyframe3" / "data" / "left").iterdir())) == 4
+    assert not list(out.rglob("keyframe4"))
+    assert {p.name for p in (out / "hamlyn").iterdir()} == {"rectified01", "rectified05", "val"}
+    assert {p.name for p in (out / "hamlyn" / "val").iterdir()} == {"rectified23"}
+    assert len(list((out / "hamlyn" / "val" / "rectified23" / "depth01").iterdir())) == 6
     for sub in ("image01", "image02", "depth01", "depth02"):
         assert len(list((out / "hamlyn" / "rectified01" / sub).iterdir())) == 6
     assert (out / "hamlyn" / "rectified01" / "intrinsics.txt").exists()
-    assert {p.name for p in (out / "c3vd").iterdir()} == {"cecum_t1_a"}
+    assert {p.name for p in (out / "c3vd").iterdir()} == {"cecum_t1_a", "val"}
+    assert {p.name for p in (out / "c3vd" / "val").iterdir()} == {"cecum_t4_a"}
+    assert not list(out.rglob("rectified24")) and not list(out.rglob("trans_t4_b"))
     assert (out / "c3vd" / "cecum_t1_a" / "3_depth.tiff").exists()
     assert (out / "c3vd" / "cecum_t1_a" / "3_color.png").exists()
-    # raw archives (which contain forbidden data) are deleted
+    # raw archives (which contain test data) are deleted
     assert not list(raw.rglob("*.zip"))
 
 
@@ -85,7 +93,9 @@ def test_split_lists(data):
     train = (sd / "train_files.txt").read_text().split("\n")
     assert "dataset2/keyframe1 2 l" in train
     assert "hamlyn/rectified01 1 l" in train and "hamlyn/rectified01 0 l" not in train
-    assert not any("rectified05" in line or "rectified24" in line or "trans_t4_b" in line for line in train)
+    assert not any(s in line for line in train
+                   for s in ("rectified05", "rectified23", "rectified24", "keyframe3", "keyframe4",
+                             "cecum_t4_a", "trans_t4_b"))
     assert "c3vd/cecum_t1_a 3 l" in train
     test = (sd / "test_files.txt").read_text().split()
     assert test[0] == "hamlyn/rectified05"
@@ -98,8 +108,8 @@ def test_scared_split_mapping():
     assert len(lines) == 17607
     assert len(splits.scared_split_lines("train")) == 15351
     kfs = {f for f, _ in splits.scared_split_lines("train")}
-    assert not kfs & set(splits.SCARED_PREEVAL_KEYFRAMES + splits.SCARED_TEST_KEYFRAMES)
-    assert {f for f, _ in splits.scared_split_lines("val")} == set(splits.SCARED_PREEVAL_KEYFRAMES)
+    assert not kfs & set(splits.SCARED_VAL_KEYFRAMES + splits.SCARED_TEST_KEYFRAMES)
+    assert {f for f, _ in splits.scared_split_lines("val")} == set(splits.SCARED_VAL_KEYFRAMES)
 
 
 def _dataset(out, lines, h=64, w=80):

@@ -4,12 +4,15 @@
 
 * SCARED  - ``dataset1.zip`` ... ``dataset9.zip`` from a public Google Drive mirror
             (folder 13BsILXvoUpRarP63ViQuC7q3MYhHFOsH). They hold whole datasets, including
-            pre-evaluation and test keyframes; ``python -m edx.prepare`` extracts them, deletes
-            the pre-evaluation/test keyframes and then deletes the zips.
-* Hamlyn  - only the 17 train ``rectifiedNN.zip`` and their ``calibration/NN`` files from the
-            public Endo-Depth-and-Motion SharePoint share.
-* C3VD    - only the 15 train sequences (Google Drive, one zip per sequence) and the camera model
-            (kept for reference; the pinhole K derived from it is in edx/datasets.py).
+            the test keyframes; ``python -m edx.prepare`` extracts the train and val keyframes
+            only and then deletes the zips.
+* Hamlyn  - the 17 train and 4 val ``rectifiedNN.zip`` and their ``calibration/NN`` files from
+            the public Endo-Depth-and-Motion SharePoint share.
+* C3VD    - the 15 train and 3 val sequences (Google Drive, one zip per sequence) and the camera
+            model (kept for reference; the pinhole K derived from it is in edx/datasets.py).
+
+Test sequences are never downloaded. The val split is allowed data (the challenge's
+pre-evaluation leaderboard uses its frames corrupted with the published degradations).
 
 Google Drive often answers popular files (C3VD) with a "Quota exceeded" page. The script then
 says so and goes on with the other files; re-run later (finished files are skipped, partial
@@ -43,7 +46,7 @@ SCARED_DRIVE = {
     "dataset8.zip": "1Yl8SLS_IfuK1SG1Sp-HB8HCMM91CxjqT",
     "dataset9.zip": "1LuJH96vUOBc4hQXG2wJLrA3-gAVK7nhD",
 }
-# C3VD v1 (durrlab.github.io/C3VD), train sequences only.
+# C3VD v1 (durrlab.github.io/C3VD), train and val sequences (never test).
 C3VD_DRIVE = {
     "cecum_t1_a": "14o6_4GQLZWx5dQq2L_drzmN_rlCT7Yhr",
     "cecum_t1_b": "1z3AHdnBH_YoCMnnTfDa8SNPQYIsvaBO3",
@@ -60,6 +63,10 @@ C3VD_DRIVE = {
     "trans_t2_c": "12YpowbP6zhoO_Qx9UBwhfRLXNJN1EAu4",
     "trans_t3_a": "1B4aeZfAqmUJgWr8e-2YAibUe4er30ncr",
     "trans_t3_b": "1ZpbYcDVP-sCTjjQrDc303olFgsr2nA5J",
+    # val
+    "cecum_t4_a": "1FC-dR__0LVb7WH02KpUx9TZVvvvN-Gyx",
+    "sigmoid_t3_a": "1ZRU2KuHoc2XCbKSY_A1S-7BxEfKf9xPr",
+    "trans_t4_a": "18qzXMifS54jAx29yROKXXxxZg0qo-iTz",
 }
 C3VD_CAMERA = ("cfhq190l_omnidirectional_params.zip", "1gUA7mAM7DSD9oCvPH1hgQ0s2hhg1kOaC")
 
@@ -156,7 +163,7 @@ def hamlyn_download(relpath: str, out: Path) -> Path:
             print(f"  [{relpath}] {e}, retry {attempt + 1}/5", flush=True)
             time.sleep(30)
     raise RuntimeError(f"Hamlyn {relpath} failed. Manual fallback: open {HAMLYN_SHARE}, download the "
-                       f"train rectifiedNN.zip files and calibration/NN folders into {out.parent}.")
+                       f"train and val rectifiedNN.zip files and calibration/NN folders into {out.parent}.")
 
 
 # ----------------------------------------------------------------------------- main
@@ -184,18 +191,20 @@ def main(argv=None) -> int:
             for name, fid in SCARED_DRIVE.items():
                 run(drive_download, fid, a.root / "scared" / name)
     if "hamlyn" in todo:
-        print("Hamlyn (17 train sequences)")
-        for seq in splits.hamlyn_train_sequences():
+        print("Hamlyn (17 train + 4 val sequences)")
+        for seq in splits.hamlyn_train_sequences() + list(splits.HAMLYN_VAL):
             num = seq[-2:]
             for fn in ("intrinsics.txt", "extrinsics.txt"):
                 run(hamlyn_download, f"calibration/{num}/{fn}", a.root / "hamlyn" / "calibration" / num / fn)
-            if not (a.prepared / "hamlyn" / seq / ".done").exists():
+            done = a.prepared / "hamlyn" / ("val" if seq in splits.HAMLYN_VAL else "") / seq / ".done"
+            if not done.exists():
                 run(hamlyn_download, f"{seq}.zip", a.root / "hamlyn" / f"{seq}.zip")
     if "c3vd" in todo:
-        print("C3VD (15 train sequences)")
+        print("C3VD (15 train + 3 val sequences)")
         run(drive_download, C3VD_CAMERA[1], a.root / "c3vd" / "calibration" / C3VD_CAMERA[0])
-        for seq in splits.c3vd_train_sequences():
-            if not (a.prepared / "c3vd" / seq / ".done").exists():
+        for seq in splits.c3vd_train_sequences() + list(splits.C3VD_VAL):
+            done = a.prepared / "c3vd" / ("val" if seq in splits.C3VD_VAL else "") / seq / ".done"
+            if not done.exists():
                 run(drive_download, C3VD_DRIVE[seq], a.root / "c3vd" / f"{seq}.zip")
     if failed:
         print(f"\nFAILED ({len(failed)}): {failed}\nRe-run the same command to resume.")
