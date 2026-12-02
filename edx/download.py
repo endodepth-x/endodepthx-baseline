@@ -11,19 +11,18 @@
 * C3VD    - only the 15 train sequences (Google Drive, one zip per sequence) and the camera model
             (kept for reference; the pinhole K derived from it is in edx/datasets.py).
 
-Google Drive answers full downloads of popular files with a "Quota exceeded" page, but serves
-HTTP range requests. Files are therefore fetched in 64 MB ranges (4 in parallel) into a
-``.part`` file; finished ranges are listed in ``.part.done`` so an interrupted download resumes.
+Google Drive often answers popular files (C3VD) with a "Quota exceeded" page. The script then
+says so and goes on with the other files; re-run later (finished files are skipped, partial
+ones resume) or download those zips in a browser and drop them into ``<root>/c3vd/``.
+Training works with whatever collections are prepared.
 """
 from __future__ import annotations
 
 import argparse
 import sys
-import threading
 import time
 import urllib.parse
 import zipfile
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import requests
@@ -32,8 +31,6 @@ from . import splits
 
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
       "Chrome/131.0.0.0 Safari/537.36")
-CHUNK = 64 << 20
-THREADS = 4
 
 SCARED_DRIVE = {
     "dataset1.zip": "1NfnoaombQ6aQC9AFVlOLkCjNigbGFJEX",
@@ -79,65 +76,52 @@ def drive_url(file_id: str) -> str:
     return f"https://drive.usercontent.google.com/download?id={file_id}&export=download&confirm=t"
 
 
-def drive_download(file_id: str, out: Path, tries: int = 40, wait: int = 60) -> Path:
-    """Chunked range download with resume; validates zips before the final rename."""
+QUOTA_HELP = ("Google Drive refused {name}: 'Quota exceeded' (too many downloads of this file "
+              "recently). Wait a few hours and re-run the same command (finished files are skipped, "
+              "partial ones resume), or download it in a browser signed in to Google ({url}) and put "
+              "it in {dest}.")
+
+
+def drive_download(file_id: str, out: Path, tries: int = 5) -> Path:
+    """Plain resumable GET (Range from the size of ``.part``); zips are tested before the rename."""
     if out.exists():
         print(f"  [skip] {out.name}")
         return out
-    url, part, done_file = drive_url(file_id), out.with_name(out.name + ".part"), out.with_name(out.name + ".part.done")
+    url, part = drive_url(file_id), out.with_name(out.name + ".part")
+    out.parent.mkdir(parents=True, exist_ok=True)
     s = requests.Session()
     s.headers["User-Agent"] = UA
-    for attempt in range(tries):  # Drive answers 404 / HTML intermittently when rate limiting
-        r = s.get(url, headers={"Range": "bytes=0-0"}, timeout=60)
-        if r.status_code == 206 and "Content-Range" in r.headers:
-            size = int(r.headers["Content-Range"].split("/")[-1])
+    for attempt in range(tries):
+        have = part.stat().st_size if part.exists() else 0
+        try:
+            with s.get(url, headers={"Range": f"bytes={have}-"} if have else {}, stream=True, timeout=120) as r:
+                if "text/html" in r.headers.get("Content-Type", ""):
+                    if "Quota exceeded" in r.text or "Too many users" in r.text:
+                        raise RuntimeError(QUOTA_HELP.format(name=out.name, dest=out.parent,
+                                                             url=f"https://drive.google.com/file/d/{file_id}/view"))
+                    raise requests.RequestException(f"HTML answer (HTTP {r.status_code})")
+                if r.status_code not in (200, 206):
+                    raise requests.RequestException(f"HTTP {r.status_code}")
+                with open(part, "ab" if r.status_code == 206 else "wb") as f:
+                    for chunk in r.iter_content(1 << 20):
+                        f.write(chunk)
             break
-        print(f"  [{out.name}] probe HTTP {r.status_code}, retry {attempt + 1}/{tries} in {wait}s", flush=True)
-        time.sleep(wait)
+        except requests.RequestException as e:
+            print(f"  [{out.name}] {e}, retry {attempt + 1}/{tries}", flush=True)
+            time.sleep(30)
     else:
-        raise RuntimeError(f"Google Drive does not serve {out.name} ({file_id})")
-
-    out.parent.mkdir(parents=True, exist_ok=True)
-    if not part.exists():
-        with open(part, "wb") as f:
-            f.truncate(size)
-    done = {int(x) for x in done_file.read_text().split()} if done_file.exists() else set()
-    todo = [o for o in range(0, size, CHUNK) if o not in done]
-    lock = threading.Lock()
-
-    def get(offset):
-        end = min(offset + CHUNK, size) - 1
-        for attempt in range(tries):
-            try:
-                r = s.get(url, headers={"Range": f"bytes={offset}-{end}"}, timeout=300)
-                if r.status_code == 206 and len(r.content) == end - offset + 1:
-                    with lock:
-                        with open(part, "r+b") as f:
-                            f.seek(offset)
-                            f.write(r.content)
-                        with open(done_file, "a") as f:
-                            f.write(f"{offset}\n")
-                    return
-                msg = f"HTTP {r.status_code}"
-            except requests.RequestException as e:
-                msg = str(e)
-            print(f"  [{out.name}] range {offset}: {msg}, retry {attempt + 1}/{tries}", flush=True)
-            time.sleep(wait)
-        raise RuntimeError(f"{out.name}: range {offset} failed")
-
-    print(f"  {out.name}: {size / 2**20:.0f} MB, {len(todo)} chunks to fetch", flush=True)
-    with ThreadPoolExecutor(THREADS) as ex:
-        list(ex.map(get, todo))
+        raise RuntimeError(f"{out.name}: download failed, re-run to resume")
     if out.suffix == ".zip":
-        with zipfile.ZipFile(part) as z:
-            bad = z.testzip()
+        try:
+            with zipfile.ZipFile(part) as z:
+                bad = z.testzip()
+        except zipfile.BadZipFile:
+            bad = "(not a zip)"
         if bad:
             part.unlink()
-            done_file.unlink()
-            raise RuntimeError(f"{out.name}: corrupt member {bad}; deleted, run again")
+            raise RuntimeError(f"{out.name}: corrupt ({bad}); deleted, re-run")
     part.replace(out)
-    done_file.unlink(missing_ok=True)
-    print(f"  [ok] {out.name}")
+    print(f"  [ok] {out.name}", flush=True)
     return out
 
 

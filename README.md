@@ -27,19 +27,19 @@ bash scripts/run_all.sh            # setup -> download -> prepare -> train -> ev
 or step by step:
 
 ```bash
-bash scripts/setup_env.sh && source .venv/bin/activate   # EndoDAC @22ec911, torch 2.4.1+cu121, weights
+bash scripts/setup_env.sh && source .venv/bin/activate   # EndoDAC @22ec911, torch 2.4.1+cu124, weights
 python -m edx.download all --root data/raw
 python -m edx.prepare --raw data/raw --out data/prepared
-python -m edx.train --data_path data/prepared --log_dir logs --model_name endodac_edx   # any EndoDAC option
+python -m edx.train --data_path data/prepared --log_dir logs --model_name endodac_edx [--collections scared hamlyn]   # + any EndoDAC option
 python -m edx.evaluate --data_path data/prepared --load_weights_folder logs/endodac_edx/models/weights_<best>
 python -m edx.predict --load_weights_folder <weights> --collection scared --manifest <manifest_scared.csv> --output submission --metadata
 ```
 
-Google Drive (SCARED, C3VD) answers full downloads of popular files with *"Quota exceeded"*
-but serves HTTP range requests, so files are fetched in 64 MB ranges and resumed from a
-`.part.done` list after an interruption; Drive also rate-limits by IP (404/HTML answers), in
-which case the downloader waits and retries (up to 40 x 60 s per request). Just re-run the
-command. If the Hamlyn SharePoint download fails, put the train `rectifiedNN.zip` files and
+Google Drive often answers the C3VD files with *"Quota exceeded"*. The downloader then says so
+and continues with the other collections: re-run later (finished files are skipped, partial
+ones resume), or download the train zips in a browser signed in to Google and drop them into
+`data/raw/c3vd/`. Training works with whatever collections are prepared
+(`--collections scared hamlyn` to choose). If the Hamlyn SharePoint download fails, put the train `rectifiedNN.zip` files and
 `calibration/NN/intrinsics.txt` (or the whole-folder `hamlyn_data.zip`) in `data/raw/hamlyn/`
 and run `edx.prepare`.
 
@@ -68,7 +68,7 @@ its files are copied here) and is not modified.
 
 | File | Role |
 |---|---|
-| `edx/download.py` | SCARED `dataset1-9.zip` (Drive mirror `13BsILXvoUpRarP63ViQuC7q3MYhHFOsH`), the 17 Hamlyn train sequences + calibration (SharePoint `download.aspx` with the share's anonymous cookie), the 15 C3VD train sequences + camera model (Drive). Drive files are fetched by range requests, resumable; zips are tested before use. |
+| `edx/download.py` | SCARED `dataset1-9.zip` (Drive mirror `13BsILXvoUpRarP63ViQuC7q3MYhHFOsH`), the 17 Hamlyn train sequences + calibration (SharePoint `download.aspx` with the share's anonymous cookie), the 15 C3VD train sequences + camera model (Drive). Resumable; zips are tested before use; Drive quota errors are reported and skipped. |
 | `edx/prepare.py` | Writes the layout EndoDAC's dataset classes read: `scared/train/datasetN/keyframeM/data/left/frame_dataXXXXXX.png` (`SCAREDRAWDataset`; mirror frame `<i>.jpg` = split index `i` = `frame_data{i-1}`; datasets 8-9 go to `scared/test/`, EndoDAC's folder name for them), `hamlyn/rectifiedNN/{image01,image02,depth01,depth02}` (`HamlynDataset`), `c3vd/<seq>/<i>_color.png, <i>_depth.tiff` (`C3VDDataset`). Writes `splits/endovis/{train,val,test}_files.txt` + `gt_depths.npz` next to the data. Deletes raw archives under `--raw`. |
 | `edx/datasets.py` | `EDXDataset`: EndoDAC's `MonoDataset` for all three collections (frames 0, -1, +1 within a sequence; per-collection K). EndoDAC only has a SCARED training loader. |
 | `edx/train.py` | EndoDAC's `train_end_to_end.py` plus hooks: `datasets.SCAREDRAWDataset -> EDXDataset`, split lists read from `<data_path>/splits/`, CPU `torch.load`. |
